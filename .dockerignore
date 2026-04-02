@@ -1,0 +1,8 @@
+.next
+node_modules
+.local-node
+coverage
+.git
+.gitignore
+README.md
+docs
