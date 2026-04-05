@@ -1,0 +1,4 @@
+interface:
+  display_name: "Markdown tiếng Việt"
+  short_description: "Viết Markdown tiếng Việt, giữ nguyên term kỹ thuật"
+  default_prompt: "Viết hoặc chỉnh sửa tài liệu Markdown bằng tiếng Việt có dấu, nhưng giữ nguyên thuật ngữ code và feature bằng tiếng Anh khi chúng gắn với implementation hoặc UI."

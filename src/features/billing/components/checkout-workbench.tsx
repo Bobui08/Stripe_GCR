@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -13,6 +13,8 @@ import type {
   StripeDebugEvent,
   StripeDebugState,
 } from '../types/billing-debug';
+import type { CheckoutKind } from '../types/checkout';
+import { checkoutKinds } from '../types/checkout';
 
 type CheckoutWorkbenchProps = {
   initialState: StripeDebugState;
@@ -21,9 +23,11 @@ type CheckoutWorkbenchProps = {
   envStatus: {
     hasSecretKey: boolean;
     hasWebhookSecret: boolean;
-    hasPriceId: boolean;
+    hasOneTimePriceId: boolean;
+    hasSubscriptionPriceId: boolean;
   };
-  priceId: string | null;
+  flowStatus: Record<CheckoutKind, boolean>;
+  priceByKind: Record<CheckoutKind, string | null>;
   routes: {
     checkout: string;
     debug: string;
@@ -42,44 +46,64 @@ type StripeDebugApiResponse = {
 const workflowSteps = [
   {
     step: '01',
-    title: 'UI gọi API nội bộ',
-    note: 'Browser không gọi Stripe trực tiếp.',
+    title: 'UI goi API noi bo',
+    note: 'Browser khong goi Stripe truc tiep.',
   },
   {
     step: '02',
-    title: 'API tạo Checkout Session',
-    note: 'Backend quyết định mode phù hợp với Price.',
+    title: 'API map flow sang Stripe Price',
+    note: 'Backend quyet dinh mode va Price tu checkoutKind.',
   },
   {
     step: '03',
-    title: 'Mở Stripe Checkout',
-    note: 'Người dùng thanh toán trên trang do Stripe quản lý.',
+    title: 'Mo Stripe Checkout',
+    note: 'Nguoi dung thanh toan tren trang do Stripe quan ly.',
   },
   {
     step: '04',
-    title: 'Webhook quay về server',
-    note: 'Server verify chữ ký và ghi lại timeline.',
+    title: 'Webhook quay ve server',
+    note: 'Server verify chu ky va ghi lai timeline.',
   },
 ] as const;
 
+const flowLabels: Record<CheckoutKind, string> = {
+  one_time: 'one-time payment',
+  subscription: 'subscription',
+};
+
+const flowActionLabels: Record<CheckoutKind, string> = {
+  one_time: 'Start one-time payment',
+  subscription: 'Start subscription',
+};
+
+const flowDescriptions: Record<CheckoutKind, string> = {
+  one_time: 'Tao Checkout Session cho one-time payment voi payment mode va Stripe one-time price.',
+  subscription: 'Tao Checkout Session cho subscription voi subscription mode va recurring price.',
+};
+
+const envKeyByKind: Record<CheckoutKind, string> = {
+  one_time: 'STRIPE_ONE_TIME_PRICE_ID',
+  subscription: 'STRIPE_SUBSCRIPTION_PRICE_ID',
+};
+
 const sourceLabels: Record<StripeDebugEvent['source'], string> = {
-  browser: 'Trình duyệt',
-  'local-api': 'API nội bộ',
+  browser: 'Trinh duyet',
+  'local-api': 'API noi bo',
   'stripe-api': 'Stripe API',
   webhook: 'Webhook',
-  'return-page': 'Trang quay về',
+  'return-page': 'Trang quay ve',
 };
 
 const statusLabels: Record<StripeDebugEvent['status'], string> = {
-  info: 'Thông tin',
-  success: 'Thành công',
-  warning: 'Cần lưu ý',
-  error: 'Lỗi',
+  info: 'Thong tin',
+  success: 'Thanh cong',
+  warning: 'Can luu y',
+  error: 'Loi',
 };
 
 function formatMoney(amountTotal: number | null, currency: string | null) {
   if (amountTotal == null || !currency) {
-    return 'Chưa có';
+    return 'Chua co';
   }
 
   return new Intl.NumberFormat('vi-VN', {
@@ -116,14 +140,14 @@ function getEventBadgeVariant(status: StripeDebugEvent['status']) {
 
 function getVerificationLabel(value: 'pending' | 'passed' | 'failed') {
   if (value === 'passed') {
-    return 'Đã xác thực';
+    return 'Da xac thuc';
   }
 
   if (value === 'failed') {
-    return 'Thất bại';
+    return 'That bai';
   }
 
-  return 'Đang chờ';
+  return 'Dang cho';
 }
 
 function getStatusCardClasses(isReady: boolean) {
@@ -154,7 +178,7 @@ function InfoTile({
   return (
     <div className={cn('rounded-2xl border px-4 py-3', className)}>
       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">{label}</p>
-      <p className="mt-2 text-sm font-semibold text-inherit break-all">{value}</p>
+      <p className="mt-2 break-all text-sm font-semibold text-inherit">{value}</p>
     </div>
   );
 }
@@ -164,27 +188,38 @@ export function CheckoutWorkbench({
   checkoutConfigured,
   webhookConfigured,
   envStatus,
-  priceId,
+  flowStatus,
+  priceByKind,
   routes,
 }: CheckoutWorkbenchProps) {
   const [debugState, setDebugState] = useState(initialState);
   const [latestApiResponse, setLatestApiResponse] = useState<CreateCheckoutApiResponse | null>(null);
-  const [isCreating, setIsCreating] = useState(false);
+  const [isCreating, setIsCreating] = useState<CheckoutKind | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const latestSession =
     debugState.latestViewedSession?.session ?? debugState.latestCheckoutResponse?.session ?? null;
 
-  const checkoutRequestPreview = useMemo(
+  const checkoutRequestPreviewByKind = useMemo(
     () => ({
-      endpoint: routes.checkout,
-      method: 'POST',
-      body: {
-        priceId: priceId ?? 'missing-price-id',
-        quantity: 1,
+      one_time: {
+        endpoint: routes.checkout,
+        method: 'POST',
+        body: {
+          checkoutKind: 'one_time',
+          quantity: 1,
+        },
+      },
+      subscription: {
+        endpoint: routes.checkout,
+        method: 'POST',
+        body: {
+          checkoutKind: 'subscription',
+          quantity: 1,
+        },
       },
     }),
-    [priceId, routes.checkout],
+    [routes.checkout],
   );
 
   const latestApiSnapshot = useMemo<CreateCheckoutApiResponse | null>(() => {
@@ -197,7 +232,10 @@ export function CheckoutWorkbench({
         ok: true,
         endpoint: debugState.latestCheckoutResponse.endpoint,
         request: {
-          priceId: debugState.latestCheckoutRequest?.priceId ?? priceId ?? '',
+          checkoutKind:
+            debugState.latestCheckoutResponse.session.checkoutKind ??
+            debugState.latestCheckoutRequest?.checkoutKind ??
+            'one_time',
           quantity: debugState.latestCheckoutRequest?.quantity ?? 1,
         },
         response: {
@@ -220,8 +258,11 @@ export function CheckoutWorkbench({
     debugState.latestCheckoutRequest,
     debugState.latestCheckoutResponse,
     latestApiResponse,
-    priceId,
   ]);
+
+  const latestFlow = latestApiSnapshot?.ok
+    ? latestApiSnapshot.request.checkoutKind
+    : debugState.latestCheckoutError?.checkoutKind ?? null;
 
   const refreshDebugState = useCallback(async () => {
     try {
@@ -236,8 +277,8 @@ export function CheckoutWorkbench({
     }
   }, [routes.debug]);
 
-  async function handleCreateCheckoutSession() {
-    setIsCreating(true);
+  async function handleCreateCheckoutSession(checkoutKind: CheckoutKind) {
+    setIsCreating(checkoutKind);
 
     try {
       const response = await fetch(routes.checkout, {
@@ -246,7 +287,7 @@ export function CheckoutWorkbench({
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          priceId,
+          checkoutKind,
           quantity: 1,
         }),
       });
@@ -255,7 +296,7 @@ export function CheckoutWorkbench({
       setLatestApiResponse(data);
       await refreshDebugState();
     } finally {
-      setIsCreating(false);
+      setIsCreating(null);
     }
   }
 
@@ -274,23 +315,23 @@ export function CheckoutWorkbench({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-3">
               <div className="flex flex-wrap gap-2">
-                <Badge variant="brand">API nội bộ trước</Badge>
+                <Badge variant="brand">API noi bo truoc</Badge>
                 <Badge variant={checkoutConfigured ? 'success' : 'warning'}>
-                  {checkoutConfigured ? 'Checkout sẵn sàng' : 'Thiếu cấu hình Checkout'}
+                  {checkoutConfigured ? 'Co it nhat 1 flow san sang' : 'Thieu cau hinh Checkout'}
                 </Badge>
                 <Badge variant={webhookConfigured ? 'success' : 'warning'}>
-                  {webhookConfigured ? 'Webhook sẵn sàng' : 'Webhook chưa đủ'}
+                  {webhookConfigured ? 'Webhook san sang' : 'Webhook chua du'}
                 </Badge>
               </div>
               <div>
-                <CardTitle>Bàn quan sát Checkout Stripe</CardTitle>
+                <CardTitle>Bam va quan sat 2 flow Checkout Stripe</CardTitle>
                 <CardDescription className="mt-2 max-w-3xl">
-                  Xem rõ request, response, session Stripe và webhook theo đúng thứ tự xảy ra.
+                  Xem ro request, response, resolved Price, session Stripe va webhook theo dung thu tu xay ra.
                 </CardDescription>
               </div>
             </div>
             <Button type="button" variant="secondary" onClick={() => void refreshDebugState()}>
-              {isRefreshing ? 'Đang tải lại...' : 'Tải lại'}
+              {isRefreshing ? 'Dang tai lai...' : 'Tai lai'}
             </Button>
           </div>
         </CardHeader>
@@ -320,43 +361,91 @@ export function CheckoutWorkbench({
         <Card className="bg-white/92">
           <CardHeader>
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="brand">Bước chính</Badge>
+              <Badge variant="brand">Buoc chinh</Badge>
               <Badge variant="neutral">POST {routes.checkout}</Badge>
             </div>
-            <CardTitle className="mt-2">1. Tạo Checkout Session</CardTitle>
+            <CardTitle className="mt-2">1. Tao Checkout Session theo flow</CardTitle>
             <CardDescription>
-              Frontend gọi API của mình. API sẽ tạo session và trả về URL Stripe Checkout.
+              Frontend chi gui `checkoutKind`. API cua ban se map flow sang Stripe Price tu env, validate loai Price va tra ve URL Stripe Checkout.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="neutral">Request mẫu</Badge>
-                <Badge variant="brand">Quan trọng</Badge>
-              </div>
-              <JsonPanel value={checkoutRequestPreview} />
-            </div>
+            <div className="grid gap-4 xl:grid-cols-2">
+              {checkoutKinds.map((checkoutKind) => {
+                const priceId = priceByKind[checkoutKind];
+                const isReady = flowStatus[checkoutKind];
 
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                type="button"
-                onClick={() => void handleCreateCheckoutSession()}
-                disabled={!checkoutConfigured || isCreating}
-              >
-                {isCreating ? 'Đang tạo...' : 'Tạo Checkout'}
-              </Button>
-              <p className="rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-sm leading-6 text-slate-700 break-all">
-                Điểm gọi: <span className="font-mono text-slate-900">{routes.checkout}</span>
-              </p>
+                return (
+                  <div
+                    key={checkoutKind}
+                    className="rounded-[24px] border border-slate-200 bg-slate-50/70 p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap gap-2">
+                          <Badge variant="brand">{flowLabels[checkoutKind]}</Badge>
+                          <Badge variant={isReady ? 'success' : 'warning'}>
+                            {isReady ? 'Flow san sang' : 'Thieu cau hinh'}
+                          </Badge>
+                        </div>
+                        <p className="text-sm leading-6 text-slate-700">{flowDescriptions[checkoutKind]}</p>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 grid gap-3 md:grid-cols-2">
+                      <InfoTile
+                        label="Mode"
+                        value={checkoutKind === 'one_time' ? 'payment' : 'subscription'}
+                        className="border-slate-200 bg-white text-slate-900"
+                      />
+                      <InfoTile
+                        label={envKeyByKind[checkoutKind]}
+                        value={isReady ? 'Da co' : 'Thieu'}
+                        className={getStatusCardClasses(isReady)}
+                      />
+                    </div>
+
+                    <div className="mt-4 rounded-[22px] border border-slate-200 bg-white px-4 py-3">
+                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">Resolved Price ID</p>
+                      <p className="mt-2 break-all font-mono text-xs leading-6 text-slate-900">
+                        {priceId ?? 'Chua khai bao'}
+                      </p>
+                    </div>
+
+                    <div className="mt-4 space-y-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="neutral">Request mau</Badge>
+                      </div>
+                      <JsonPanel value={checkoutRequestPreviewByKind[checkoutKind]} />
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap items-center gap-3">
+                      <Button
+                        type="button"
+                        onClick={() => void handleCreateCheckoutSession(checkoutKind)}
+                        disabled={!isReady || isCreating !== null}
+                      >
+                        {isCreating === checkoutKind ? 'Dang tao...' : flowActionLabels[checkoutKind]}
+                      </Button>
+                      {!isReady ? (
+                        <p className="text-sm leading-6 text-amber-800">
+                          Can them {envKeyByKind[checkoutKind]} de bat flow nay.
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             {latestApiSnapshot ? (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={latestApiSnapshot.ok ? 'success' : 'danger'}>
-                    {latestApiSnapshot.ok ? 'API thành công' : 'API lỗi'}
+                    {latestApiSnapshot.ok ? 'API thanh cong' : 'API loi'}
                   </Badge>
-                  <Badge variant="neutral">Phản hồi API</Badge>
+                  <Badge variant="neutral">Phan hoi API</Badge>
+                  {latestFlow ? <Badge variant="brand">{flowLabels[latestFlow]}</Badge> : null}
                 </div>
                 <JsonPanel value={latestApiSnapshot} />
               </div>
@@ -367,16 +456,26 @@ export function CheckoutWorkbench({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="space-y-2">
                     <div className="flex flex-wrap gap-2">
-                      <Badge variant="success">Session đã tạo</Badge>
-                      <Badge variant="brand">{latestApiSnapshot.response.session.mode ?? 'chưa rõ mode'}</Badge>
+                      <Badge variant="success">Session da tao</Badge>
+                      {latestApiSnapshot.response.session.checkoutKind ? (
+                        <Badge variant="brand">
+                          {flowLabels[latestApiSnapshot.response.session.checkoutKind]}
+                        </Badge>
+                      ) : null}
+                      <Badge variant="neutral">
+                        {latestApiSnapshot.response.session.mode ?? 'chua ro mode'}
+                      </Badge>
                     </div>
                     <p className="break-all text-sm leading-6 text-emerald-900">
                       Session ID: {latestApiSnapshot.response.session.sessionId}
                     </p>
+                    <p className="break-all text-sm leading-6 text-emerald-900">
+                      Resolved Price: {latestApiSnapshot.response.session.resolvedPriceId ?? 'chua co'}
+                    </p>
                   </div>
                   {latestApiSnapshot.response.session.url ? (
                     <Button asChild>
-                      <a href={latestApiSnapshot.response.session.url}>Mở Stripe Checkout</a>
+                      <a href={latestApiSnapshot.response.session.url}>Mo Stripe Checkout</a>
                     </Button>
                   ) : null}
                 </div>
@@ -386,7 +485,8 @@ export function CheckoutWorkbench({
             {latestApiSnapshot && !latestApiSnapshot.ok ? (
               <div className="rounded-[24px] border border-rose-200 bg-rose-50/90 p-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="danger">Cần xử lý</Badge>
+                  <Badge variant="danger">Can xu ly</Badge>
+                  {latestFlow ? <Badge variant="neutral">{flowLabels[latestFlow]}</Badge> : null}
                   <p className="text-sm leading-6 text-rose-900">{latestApiSnapshot.error}</p>
                 </div>
               </div>
@@ -397,50 +497,64 @@ export function CheckoutWorkbench({
         <Card className="bg-white/92">
           <CardHeader>
             <div className="flex flex-wrap gap-2">
-              <Badge variant="brand">Tóm tắt nhanh</Badge>
-              <Badge variant="neutral">Thông tin cấu hình</Badge>
+              <Badge variant="brand">Tom tat nhanh</Badge>
+              <Badge variant="neutral">Thong tin cau hinh</Badge>
             </div>
-            <CardTitle className="mt-2">Cấu hình và điểm chạm</CardTitle>
+            <CardTitle className="mt-2">Cau hinh va diem cham</CardTitle>
             <CardDescription>
-              Những thông tin quan trọng nhất để biết local demo đã đủ điều kiện chạy full flow hay chưa.
+              Nhin nhanh de biet flow nao da du dieu kien chay full local demo va flow nao con thieu env.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-3">
               <InfoTile
                 label="STRIPE_SECRET_KEY"
-                value={envStatus.hasSecretKey ? 'Đã có' : 'Thiếu'}
+                value={envStatus.hasSecretKey ? 'Da co' : 'Thieu'}
                 className={getStatusCardClasses(envStatus.hasSecretKey)}
               />
               <InfoTile
                 label="STRIPE_WEBHOOK_SECRET"
-                value={envStatus.hasWebhookSecret ? 'Đã có' : 'Thiếu'}
+                value={envStatus.hasWebhookSecret ? 'Da co' : 'Thieu'}
                 className={getStatusCardClasses(envStatus.hasWebhookSecret)}
               />
               <InfoTile
-                label="STRIPE_PRICE_ID"
-                value={envStatus.hasPriceId ? 'Đã có' : 'Thiếu'}
-                className={getStatusCardClasses(envStatus.hasPriceId)}
+                label="STRIPE_ONE_TIME_PRICE_ID"
+                value={envStatus.hasOneTimePriceId ? 'Da co' : 'Thieu'}
+                className={getStatusCardClasses(envStatus.hasOneTimePriceId)}
+              />
+              <InfoTile
+                label="STRIPE_SUBSCRIPTION_PRICE_ID"
+                value={envStatus.hasSubscriptionPriceId ? 'Da co' : 'Thieu'}
+                className={getStatusCardClasses(envStatus.hasSubscriptionPriceId)}
               />
             </div>
 
-            <div className="rounded-[24px] border border-slate-200 bg-slate-50/90 p-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="neutral">Price đang dùng</Badge>
-                <Badge variant="brand">Quan trọng</Badge>
-              </div>
-              <p className="mt-3 break-all font-mono text-xs leading-6 text-slate-900">
-                {priceId ?? 'Chưa khai báo'}
-              </p>
+            <div className="grid gap-3">
+              {checkoutKinds.map((checkoutKind) => (
+                <div
+                  key={checkoutKind}
+                  className="rounded-[24px] border border-slate-200 bg-slate-50/90 p-4"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="neutral">{flowLabels[checkoutKind]}</Badge>
+                    <Badge variant={flowStatus[checkoutKind] ? 'success' : 'warning'}>
+                      {flowStatus[checkoutKind] ? 'San sang' : 'Chua san sang'}
+                    </Badge>
+                  </div>
+                  <p className="mt-3 break-all font-mono text-xs leading-6 text-slate-900">
+                    {priceByKind[checkoutKind] ?? 'Chua khai bao'}
+                  </p>
+                </div>
+              ))}
             </div>
 
             <div className="rounded-[24px] border border-slate-200 bg-slate-50/90 p-4">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="neutral">Route nội bộ</Badge>
+                <Badge variant="neutral">Route noi bo</Badge>
               </div>
               <div className="mt-3 space-y-3 text-sm leading-6 text-slate-700">
                 <p className="break-all">
-                  API tạo session: <span className="font-mono text-slate-900">{routes.checkout}</span>
+                  API tao session: <span className="font-mono text-slate-900">{routes.checkout}</span>
                 </p>
                 <p className="break-all">
                   Webhook: <span className="font-mono text-slate-900">{routes.webhook}</span>
@@ -450,7 +564,7 @@ export function CheckoutWorkbench({
 
             <div className="rounded-[24px] border border-slate-200 bg-[linear-gradient(135deg,rgba(15,118,110,0.06),rgba(255,255,255,0.96))] p-4">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="brand">Lệnh Stripe CLI</Badge>
+                <Badge variant="brand">Lenh Stripe CLI</Badge>
                 <Badge variant="neutral">Webhook local</Badge>
               </div>
               <p className="mt-3 break-all font-mono text-xs leading-6 text-slate-900">
@@ -468,31 +582,53 @@ export function CheckoutWorkbench({
               <Badge variant="brand">Snapshot</Badge>
               <Badge variant="neutral">Checkout Session</Badge>
             </div>
-            <CardTitle className="mt-2">2. Session mới nhất</CardTitle>
-            <CardDescription>Đây là session Stripe mới nhất mà app vừa tạo hoặc vừa lấy lại.</CardDescription>
+            <CardTitle className="mt-2">2. Session moi nhat</CardTitle>
+            <CardDescription>Day la session Stripe moi nhat ma app vua tao hoac vua lay lai.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {latestSession ? (
               <>
-                <div className="grid gap-3 md:grid-cols-2">
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                   <InfoTile
                     label="Session ID"
                     value={latestSession.sessionId}
                     className="border-slate-200 bg-slate-50/90 text-slate-900"
                   />
                   <InfoTile
-                    label="Thanh toán"
-                    value={latestSession.paymentStatus ?? 'Chưa có'}
+                    label="Flow"
+                    value={latestSession.checkoutKind ? flowLabels[latestSession.checkoutKind] : 'Chua co'}
                     className="border-slate-200 bg-slate-50/90 text-slate-900"
                   />
                   <InfoTile
                     label="Mode"
-                    value={latestSession.mode ?? 'Chưa có'}
+                    value={latestSession.mode ?? 'Chua co'}
                     className="border-slate-200 bg-slate-50/90 text-slate-900"
                   />
                   <InfoTile
-                    label="Số tiền"
+                    label="Price type"
+                    value={latestSession.priceType ?? 'Chua co'}
+                    className="border-slate-200 bg-slate-50/90 text-slate-900"
+                  />
+                  <InfoTile
+                    label="Thanh toan"
+                    value={latestSession.paymentStatus ?? 'Chua co'}
+                    className="border-slate-200 bg-slate-50/90 text-slate-900"
+                  />
+                  <InfoTile
+                    label="So tien"
                     value={formatMoney(latestSession.amountTotal, latestSession.currency)}
+                    className="border-slate-200 bg-slate-50/90 text-slate-900"
+                  />
+                </div>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <InfoTile
+                    label="Resolved Price ID"
+                    value={latestSession.resolvedPriceId ?? 'Chua co'}
+                    className="border-slate-200 bg-slate-50/90 text-slate-900"
+                  />
+                  <InfoTile
+                    label="Subscription ID"
+                    value={latestSession.subscriptionId ?? 'Chua co'}
                     className="border-slate-200 bg-slate-50/90 text-slate-900"
                   />
                 </div>
@@ -500,7 +636,7 @@ export function CheckoutWorkbench({
               </>
             ) : (
               <div className="rounded-[24px] border border-slate-200 bg-slate-50/90 px-4 py-4 text-sm leading-6 text-slate-600">
-                Chưa có session nào được tạo.
+                Chua co session nao duoc tao.
               </div>
             )}
           </CardContent>
@@ -510,11 +646,11 @@ export function CheckoutWorkbench({
           <CardHeader>
             <div className="flex flex-wrap gap-2">
               <Badge variant="brand">Webhook</Badge>
-              <Badge variant="neutral">Lần gần nhất</Badge>
+              <Badge variant="neutral">Lan gan nhat</Badge>
             </div>
-            <CardTitle className="mt-2">3. Webhook mới nhất</CardTitle>
+            <CardTitle className="mt-2">3. Webhook moi nhat</CardTitle>
             <CardDescription>
-              Cho bạn biết webhook đã vào app chưa và app đã trả gì lại cho Stripe.
+              Cho ban biet webhook da vao app chua va app da tra gi lai cho Stripe.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -522,7 +658,7 @@ export function CheckoutWorkbench({
               <>
                 <div className="grid gap-3 md:grid-cols-2">
                   <InfoTile
-                    label="Xác thực"
+                    label="Xac thuc"
                     value={getVerificationLabel(debugState.latestWebhook.verification)}
                     className={
                       debugState.latestWebhook.verification === 'passed'
@@ -533,18 +669,18 @@ export function CheckoutWorkbench({
                     }
                   />
                   <InfoTile
-                    label="Mã HTTP"
-                    value={String(debugState.latestWebhook.responseStatus ?? 'Đang chờ')}
+                    label="Ma HTTP"
+                    value={String(debugState.latestWebhook.responseStatus ?? 'Dang cho')}
                     className="border-slate-200 bg-slate-50/90 text-slate-900"
                   />
                   <InfoTile
                     label="Event"
-                    value={debugState.latestWebhook.eventType ?? 'Chưa có'}
+                    value={debugState.latestWebhook.eventType ?? 'Chua co'}
                     className="border-slate-200 bg-slate-50/90 text-slate-900"
                   />
                   <InfoTile
                     label="Object ID"
-                    value={debugState.latestWebhook.objectId ?? 'Chưa có'}
+                    value={debugState.latestWebhook.objectId ?? 'Chua co'}
                     className="border-slate-200 bg-slate-50/90 text-slate-900"
                   />
                 </div>
@@ -552,7 +688,7 @@ export function CheckoutWorkbench({
               </>
             ) : (
               <div className="rounded-[24px] border border-slate-200 bg-slate-50/90 px-4 py-4 text-sm leading-6 text-slate-600">
-                Chưa có webhook nào đi vào app.
+                Chua co webhook nao di vao app.
               </div>
             )}
           </CardContent>
@@ -565,9 +701,9 @@ export function CheckoutWorkbench({
             <Badge variant="brand">Timeline</Badge>
             <Badge variant="neutral">End-to-end</Badge>
           </div>
-          <CardTitle className="mt-2">4. Dòng thời gian</CardTitle>
+          <CardTitle className="mt-2">4. Dong thoi gian</CardTitle>
           <CardDescription>
-            Xem từ trên xuống để biết bước nào vừa chạy và ai là bên gọi bước tiếp theo.
+            Xem tu tren xuong de biet buoc nao vua chay va ai la ben goi buoc tiep theo.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -601,7 +737,7 @@ export function CheckoutWorkbench({
             </div>
           ) : (
             <div className="rounded-[24px] border border-slate-200 bg-slate-50/90 px-4 py-4 text-sm leading-6 text-slate-600">
-              Chưa có sự kiện nào.
+              Chua co su kien nao.
             </div>
           )}
         </CardContent>
@@ -610,17 +746,17 @@ export function CheckoutWorkbench({
       <Card className="bg-white/92">
         <CardHeader>
           <div className="flex flex-wrap gap-2">
-            <Badge variant="brand">Điều hướng nhanh</Badge>
+            <Badge variant="brand">Dieu huong nhanh</Badge>
           </div>
-          <CardTitle className="mt-2">5. Trang đối chiếu</CardTitle>
-          <CardDescription>Mở nhanh 2 trang quay về để kiểm tra nhánh thành công hoặc hủy.</CardDescription>
+          <CardTitle className="mt-2">5. Trang doi chieu</CardTitle>
+          <CardDescription>Mo nhanh 2 trang quay ve de kiem tra nhanh nhanh canh thanh cong hoac huy.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-3">
           <Button asChild variant="secondary">
-            <Link href="/dashboard/billing/success">Trang thành công</Link>
+            <Link href="/dashboard/billing/success">Trang thanh cong</Link>
           </Button>
           <Button asChild variant="secondary">
-            <Link href="/dashboard/billing/cancelled">Trang hủy</Link>
+            <Link href="/dashboard/billing/cancelled">Trang huy</Link>
           </Button>
         </CardContent>
       </Card>

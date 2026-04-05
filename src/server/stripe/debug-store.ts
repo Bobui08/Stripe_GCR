@@ -1,4 +1,4 @@
-﻿import 'server-only';
+import 'server-only';
 
 import { randomUUID } from 'node:crypto';
 
@@ -71,10 +71,10 @@ export function recordCheckoutRequest(snapshot: StripeCheckoutRequestSnapshot) {
     source: 'local-api',
     status: 'info',
     title: 'API noi bo nhan request tao session',
-    summary: 'Frontend da goi API noi bo truoc khi giao tiep voi Stripe.',
+    summary: `Frontend da goi API noi bo cho flow ${snapshot.checkoutKind}.`,
     details: {
       endpoint: snapshot.endpoint,
-      priceId: snapshot.priceId,
+      checkoutKind: snapshot.checkoutKind,
       quantity: snapshot.quantity,
     },
   });
@@ -90,10 +90,13 @@ export function recordCheckoutResponse(snapshot: StripeCheckoutResponseSnapshot)
     source: 'local-api',
     status: 'success',
     title: 'API noi bo tra ve Checkout Session',
-    summary: 'Session va URL Stripe Checkout da san sang cho frontend.',
+    summary: `Session va URL Stripe Checkout da san sang cho flow ${snapshot.session.checkoutKind ?? 'unknown'}.`,
     details: {
       endpoint: snapshot.endpoint,
       responseStatus: snapshot.responseStatus,
+      checkoutKind: snapshot.session.checkoutKind,
+      resolvedPriceId: snapshot.session.resolvedPriceId,
+      priceType: snapshot.session.priceType,
       sessionId: snapshot.session.sessionId,
       paymentStatus: snapshot.session.paymentStatus,
       status: snapshot.session.status,
@@ -115,6 +118,7 @@ export function recordCheckoutError(snapshot: StripeCheckoutErrorSnapshot) {
     details: {
       endpoint: snapshot.endpoint,
       responseStatus: snapshot.responseStatus,
+      checkoutKind: snapshot.checkoutKind,
     },
   });
 }
@@ -162,6 +166,7 @@ export function recordViewedSession(snapshot: StripeViewedSessionSnapshot) {
     details: {
       source: snapshot.source,
       sessionId: snapshot.session.sessionId,
+      checkoutKind: snapshot.session.checkoutKind,
       paymentStatus: snapshot.session.paymentStatus,
       status: snapshot.session.status,
     },

@@ -1,4 +1,6 @@
-﻿export type CheckoutSessionSummary = {
+import type { CheckoutKind, StripePriceType } from './checkout';
+
+export type CheckoutSessionSummary = {
   sessionId: string;
   clientReferenceId: string | null;
   status: string | null;
@@ -9,6 +11,10 @@
   currency: string | null;
   mode: string | null;
   paymentIntentId: string | null;
+  subscriptionId: string | null;
+  checkoutKind: CheckoutKind | null;
+  resolvedPriceId: string | null;
+  priceType: StripePriceType | null;
   url: string | null;
 };
 
@@ -34,7 +40,7 @@ export type StripeDebugEvent = {
 export type StripeCheckoutRequestSnapshot = {
   endpoint: string;
   requestedAt: string;
-  priceId: string;
+  checkoutKind: CheckoutKind;
   quantity: number;
 };
 
@@ -50,6 +56,7 @@ export type StripeCheckoutErrorSnapshot = {
   failedAt: string;
   responseStatus: number;
   message: string;
+  checkoutKind: CheckoutKind | null;
 };
 
 export type StripeWebhookSnapshot = {
@@ -86,7 +93,7 @@ export type CreateCheckoutApiSuccessResponse = {
   ok: true;
   endpoint: string;
   request: {
-    priceId: string;
+    checkoutKind: CheckoutKind;
     quantity: number;
   };
   response: {
@@ -100,7 +107,8 @@ export type CreateCheckoutApiErrorResponse = {
   error: string;
   configuration?: {
     hasSecretKey: boolean;
-    hasPriceId: boolean;
+    hasOneTimePriceId: boolean;
+    hasSubscriptionPriceId: boolean;
   };
 };
 

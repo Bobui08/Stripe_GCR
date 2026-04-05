@@ -1,7 +1,14 @@
-﻿import { z } from 'zod';
+import { z } from 'zod';
+
+import { checkoutKinds } from '../types/checkout';
+
+const checkoutKindSchema = z.custom<(typeof checkoutKinds)[number]>(
+  (value) => typeof value === 'string' && checkoutKinds.includes(value as (typeof checkoutKinds)[number]),
+  'Can truyen checkout kind hop le.',
+);
 
 export const createCheckoutSessionInputSchema = z.object({
-  priceId: z.string().min(1, 'Can truyen Stripe price id.'),
+  checkoutKind: checkoutKindSchema,
   quantity: z.coerce.number().int().min(1).max(10).default(1),
 });
 

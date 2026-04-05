@@ -1,6 +1,6 @@
-﻿import Stripe from 'stripe';
+import Stripe from 'stripe';
 
-import { createCheckoutSession, createCheckoutSessionInputSchema } from '@/features/billing';
+import { BillingError, createCheckoutSession, createCheckoutSessionInputSchema } from '@/features/billing';
 import { env } from '@/server/env/env';
 import {
   recordCheckoutError,
@@ -8,6 +8,8 @@ import {
   recordCheckoutResponse,
 } from '@/server/stripe/debug-store';
 import { routes } from '@/shared/constants/routes';
+
+import type { CheckoutKind } from '@/features/billing/types/checkout';
 
 function isStripeInvalidRequestError(error: unknown) {
   return Boolean(
@@ -20,21 +22,24 @@ function isStripeInvalidRequestError(error: unknown) {
 
 function translateStripeErrorMessage(message: string) {
   if (message.includes('No such price')) {
-    return 'Khong tim thay Price trong Stripe. Hay kiem tra lai STRIPE_PRICE_ID.';
+    return 'Khong tim thay Stripe Price da cau hinh cho flow da chon.';
   }
 
   if (message.includes('This price is not active')) {
-    return 'Price hien tai dang khong hoat dong trong Stripe.';
-  }
-
-  if (message.includes('You specified `payment` mode but passed a recurring price')) {
-    return 'Price hien tai la recurring. He thong da duoc sua de tu chon mode, hay thu lai mot lan nua.';
+    return 'Stripe Price da cau hinh hien khong con active.';
   }
 
   return 'Stripe tu choi yeu cau. Hay kiem tra lai Price ID va cau hinh san pham trong Stripe.';
 }
 
 function toCheckoutError(error: unknown) {
+  if (error instanceof BillingError) {
+    return {
+      status: error.status,
+      message: error.message,
+    };
+  }
+
   if (isStripeInvalidRequestError(error)) {
     return {
       status: 400,
@@ -57,6 +62,23 @@ function toCheckoutError(error: unknown) {
   };
 }
 
+function getConfigurationStatus() {
+  return {
+    hasSecretKey: Boolean(env.STRIPE_SECRET_KEY),
+    hasOneTimePriceId: Boolean(env.STRIPE_ONE_TIME_PRICE_ID),
+    hasSubscriptionPriceId: Boolean(env.STRIPE_SUBSCRIPTION_PRICE_ID),
+  };
+}
+
+function getRequestedCheckoutKind(body: unknown): CheckoutKind | null {
+  if (!body || typeof body !== 'object' || !('checkoutKind' in body)) {
+    return null;
+  }
+
+  const value = body.checkoutKind;
+  return value === 'one_time' || value === 'subscription' ? value : null;
+}
+
 export async function GET() {
   return Response.json(
     {
@@ -65,7 +87,7 @@ export async function GET() {
       method: 'POST',
       message: 'Route nay dung POST de tao Checkout Session.',
       sampleBody: {
-        priceId: env.STRIPE_PRICE_ID || 'price_xxx',
+        checkoutKind: 'one_time',
         quantity: 1,
       },
     },
@@ -79,15 +101,17 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
+  const requestedCheckoutKind = getRequestedCheckoutKind(body);
 
-  if (!env.STRIPE_SECRET_KEY || !env.STRIPE_PRICE_ID) {
-    const message = 'Stripe Checkout chua duoc cau hinh. Hay them STRIPE_SECRET_KEY va STRIPE_PRICE_ID truoc.';
+  if (!env.STRIPE_SECRET_KEY) {
+    const message = 'Stripe Checkout chua duoc cau hinh. Hay them STRIPE_SECRET_KEY truoc.';
 
     recordCheckoutError({
       endpoint: routes.apiStripeCheckout,
       failedAt: new Date().toISOString(),
       responseStatus: 503,
       message,
+      checkoutKind: requestedCheckoutKind,
     });
 
     return Response.json(
@@ -95,10 +119,7 @@ export async function POST(request: Request) {
         ok: false,
         endpoint: routes.apiStripeCheckout,
         error: message,
-        configuration: {
-          hasSecretKey: Boolean(env.STRIPE_SECRET_KEY),
-          hasPriceId: Boolean(env.STRIPE_PRICE_ID),
-        },
+        configuration: getConfigurationStatus(),
       },
       {
         status: 503,
@@ -110,7 +131,7 @@ export async function POST(request: Request) {
   }
 
   const parsedInput = createCheckoutSessionInputSchema.safeParse({
-    priceId: body?.priceId ?? env.STRIPE_PRICE_ID,
+    checkoutKind: body?.checkoutKind,
     quantity: body?.quantity ?? 1,
   });
 
@@ -122,6 +143,7 @@ export async function POST(request: Request) {
       failedAt: new Date().toISOString(),
       responseStatus: 400,
       message,
+      checkoutKind: requestedCheckoutKind,
     });
 
     return Response.json(
@@ -142,7 +164,7 @@ export async function POST(request: Request) {
   recordCheckoutRequest({
     endpoint: routes.apiStripeCheckout,
     requestedAt: new Date().toISOString(),
-    priceId: parsedInput.data.priceId,
+    checkoutKind: parsedInput.data.checkoutKind,
     quantity: parsedInput.data.quantity,
   });
 
@@ -161,7 +183,7 @@ export async function POST(request: Request) {
         ok: true,
         endpoint: routes.apiStripeCheckout,
         request: {
-          priceId: parsedInput.data.priceId,
+          checkoutKind: parsedInput.data.checkoutKind,
           quantity: parsedInput.data.quantity,
         },
         response: {
@@ -177,12 +199,14 @@ export async function POST(request: Request) {
     );
   } catch (error) {
     const checkoutError = toCheckoutError(error);
+    const shouldIncludeConfiguration = checkoutError.status === 503;
 
     recordCheckoutError({
       endpoint: routes.apiStripeCheckout,
       failedAt: new Date().toISOString(),
       responseStatus: checkoutError.status,
       message: checkoutError.message,
+      checkoutKind: parsedInput.data.checkoutKind,
     });
 
     return Response.json(
@@ -190,6 +214,7 @@ export async function POST(request: Request) {
         ok: false,
         endpoint: routes.apiStripeCheckout,
         error: checkoutError.message,
+        ...(shouldIncludeConfiguration ? { configuration: getConfigurationStatus() } : {}),
       },
       {
         status: checkoutError.status,

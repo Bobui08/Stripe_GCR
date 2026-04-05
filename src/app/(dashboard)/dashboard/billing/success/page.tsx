@@ -1,4 +1,4 @@
-﻿import Link from 'next/link';
+import Link from 'next/link';
 
 import { PageHeader } from '@/components/common/page-header';
 import { SectionCard } from '@/components/common/section-card';
@@ -41,22 +41,41 @@ export default async function BillingSuccessPage({ searchParams }: BillingSucces
         >
           {session ? (
             <div className="space-y-4">
-              <div className="grid gap-3 md:grid-cols-2">
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 <div className="rounded-2xl bg-slate-50 px-4 py-3">
                   <p className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">Session ID</p>
                   <p className="mt-2 break-all text-sm font-semibold text-slate-900">{session.sessionId}</p>
                 </div>
                 <div className="rounded-2xl bg-slate-50 px-4 py-3">
-                  <p className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">Thanh toan</p>
+                  <p className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">Flow</p>
+                  <p className="mt-2 text-sm font-semibold text-slate-900">{session.checkoutKind ?? 'chua co'}</p>
+                </div>
+                <div className="rounded-2xl bg-slate-50 px-4 py-3">
+                  <p className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">Mode</p>
+                  <p className="mt-2 text-sm font-semibold text-slate-900">{session.mode ?? 'chua co'}</p>
+                </div>
+                <div className="rounded-2xl bg-slate-50 px-4 py-3">
+                  <p className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">Payment</p>
                   <p className="mt-2 text-sm font-semibold text-slate-900">{session.paymentStatus ?? 'chua co'}</p>
                 </div>
                 <div className="rounded-2xl bg-slate-50 px-4 py-3">
-                  <p className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">Trang thai</p>
-                  <p className="mt-2 text-sm font-semibold text-slate-900">{session.status ?? 'chua co'}</p>
+                  <p className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">Price type</p>
+                  <p className="mt-2 text-sm font-semibold text-slate-900">{session.priceType ?? 'chua co'}</p>
                 </div>
                 <div className="rounded-2xl bg-slate-50 px-4 py-3">
                   <p className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">Email</p>
                   <p className="mt-2 break-all text-sm font-semibold text-slate-900">{session.customerEmail ?? 'chua co'}</p>
+                </div>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="rounded-2xl bg-slate-50 px-4 py-3">
+                  <p className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">Resolved Price ID</p>
+                  <p className="mt-2 break-all text-sm font-semibold text-slate-900">{session.resolvedPriceId ?? 'chua co'}</p>
+                </div>
+                <div className="rounded-2xl bg-slate-50 px-4 py-3">
+                  <p className="text-xs uppercase tracking-[0.2em] text-[var(--muted)]">Subscription ID</p>
+                  <p className="mt-2 break-all text-sm font-semibold text-slate-900">{session.subscriptionId ?? 'chua co'}</p>
                 </div>
               </div>
 

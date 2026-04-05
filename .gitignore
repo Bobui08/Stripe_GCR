@@ -5,9 +5,13 @@ node_modules
 .env
 .env.*
 !.env.example
+.env.arcade
+.env.arcade.*
+!.env.arcade.example
 coverage
 *.log
 tsconfig.tsbuildinfo
+.arcade.run.env
 
 # Local AI/editor workspace metadata
 .adal/

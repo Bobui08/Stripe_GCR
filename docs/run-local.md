@@ -37,7 +37,8 @@ Add these values to `.env.local` when ready:
 
 - `STRIPE_SECRET_KEY`
 - `STRIPE_WEBHOOK_SECRET`
-- `STRIPE_PRICE_ID`
+- `STRIPE_ONE_TIME_PRICE_ID`
+- `STRIPE_SUBSCRIPTION_PRICE_ID`
 - `NEXT_PUBLIC_APP_URL`
 
 Without Stripe env vars, the app still runs and the billing page shows configuration guidance.

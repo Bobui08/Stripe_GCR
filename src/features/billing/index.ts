@@ -1,6 +1,7 @@
-﻿export { CheckoutCard } from './components/checkout-card';
+export { CheckoutCard } from './components/checkout-card';
 export { createCheckoutSessionInputSchema } from './schemas/create-checkout-session.schema';
 export {
+  BillingError,
   createCheckoutSession,
   handleStripeWebhookEvent,
   retrieveCheckoutSession,

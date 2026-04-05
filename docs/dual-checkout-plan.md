@@ -1,25 +1,25 @@
-# Dual Checkout Plan
+# Kế hoạch Dual Checkout
 
-## Goal
+## Mục tiêu
 
-Support both Stripe Checkout flows in the same app with 2 clearly separated actions:
+Hỗ trợ đồng thời 2 luồng Stripe Checkout trong cùng một ứng dụng với 2 hành động tách biệt rõ ràng:
 
-- `One-time payment`
-- `Subscription`
+- `one-time payment`
+- `subscription`
 
-The current code already uses `Checkout Session`, which is correct. The change here is UX and configuration clarity: instead of 1 generic button + 1 `STRIPE_PRICE_ID`, the app should expose 2 explicit paths and validate that each path uses the correct Stripe Price type.
+Mã nguồn hiện tại đã dùng `Checkout Session`, đây là hướng đúng. Phần cần thay đổi nằm ở trải nghiệm sử dụng và độ rõ ràng của cấu hình: thay vì chỉ có 1 nút chung và 1 biến `STRIPE_PRICE_ID`, ứng dụng nên hiển thị 2 nhánh rõ ràng và xác thực đúng loại Stripe Price cho từng nhánh.
 
-## Current State
+## Hiện trạng
 
-The current flow is centered around a single `priceId`:
+Luồng hiện tại đang xoay quanh một `priceId` duy nhất:
 
-- Env uses `STRIPE_PRICE_ID`
-- UI shows 1 checkout button
-- Backend retrieves the Stripe Price and auto-detects:
+- Biến môi trường đang dùng `STRIPE_PRICE_ID`
+- UI hiện có 1 nút checkout
+- Phía server lấy Stripe Price và tự suy ra:
   - `one_time` -> `mode: 'payment'`
   - `recurring` -> `mode: 'subscription'`
 
-Relevant files:
+Các file liên quan:
 
 - `src/server/env/env.ts`
 - `.env.example`
@@ -33,56 +33,56 @@ Relevant files:
 - `docs/run-local.md`
 - `docs/stripe-cloud-run.md`
 
-## Target UX
+## Trải nghiệm mục tiêu
 
-On the billing screen, render 2 distinct actions instead of 1 generic action:
+Ở màn hình `billing`, hiển thị 2 hành động riêng thay vì 1 hành động chung:
 
-- `Pay one-time`
-- `Start subscription`
+- `one-time payment`
+- `start subscription`
 
-Expected behavior:
+Hành vi mong muốn:
 
-- Each button calls the same internal checkout API.
-- The request must include the selected checkout kind, for example:
+- Mỗi nút đều gọi cùng một API checkout nội bộ.
+- Request phải gửi kèm loại checkout đã chọn, ví dụ:
   - `checkoutKind: 'one_time'`
   - `checkoutKind: 'subscription'`
-- The server resolves the matching configured Price for that kind.
-- The server validates the Stripe Price type before creating the session.
-- The UI should show which flow was selected and which Price ID is being used.
+- Server tự ánh xạ sang Stripe Price tương ứng đã cấu hình cho loại đó.
+- Server kiểm tra đúng loại Stripe Price trước khi tạo session.
+- UI cần hiển thị luồng nào đã được chọn và Price ID nào đang được sử dụng.
 
-## Recommended Design
+## Thiết kế đề xuất
 
-### 1. Separate env vars by business intent
+### 1. Tách biến môi trường theo đúng mục đích nghiệp vụ
 
-Replace the single generic Stripe Price env with 2 explicit env vars:
+Thay biến Stripe Price chung hiện tại bằng 2 biến môi trường tường minh:
 
 - `STRIPE_ONE_TIME_PRICE_ID`
 - `STRIPE_SUBSCRIPTION_PRICE_ID`
 
-Reason:
+Lý do:
 
-- A `Price` is what determines one-time vs recurring on Stripe.
-- Two explicit env vars remove ambiguity.
-- The UI can enable/disable each button independently.
+- `Price` là thành phần quyết định đây là thanh toán một lần hay thanh toán định kỳ trên Stripe.
+- Dùng 2 biến riêng giúp loại bỏ sự mơ hồ.
+- UI có thể bật hoặc tắt từng nút một cách độc lập.
 
-Optional transition strategy:
+Chiến lược chuyển tiếp tùy chọn:
 
-- Keep `STRIPE_PRICE_ID` temporarily for backward compatibility.
-- Prefer the new env vars in all UI and API paths.
-- Remove the legacy env after the dual-button flow is stable.
+- Tạm thời giữ `STRIPE_PRICE_ID` để tương thích ngược.
+- Ưu tiên 2 biến mới trong toàn bộ luồng UI và API.
+- Xóa biến cũ sau khi luồng 2 nút đã ổn định.
 
-Files to update:
+Các file cần cập nhật:
 
 - `.env.example`
 - `src/server/env/env.ts`
 - `docs/run-local.md`
 - `docs/stripe-cloud-run.md`
 
-### 2. Make the API explicit about checkout kind
+### 2. Làm cho API thể hiện rõ loại checkout
 
-Update the checkout request schema so the frontend states its intent directly.
+Cập nhật schema request để phía frontend nói rõ ý định ngay từ đầu.
 
-Suggested request shape:
+Ví dụ cấu trúc request:
 
 ```json
 {
@@ -91,7 +91,7 @@ Suggested request shape:
 }
 ```
 
-or
+hoặc
 
 ```json
 {
@@ -100,121 +100,121 @@ or
 }
 ```
 
-Do not rely on the frontend to send arbitrary `priceId` for the primary flow. The server should own the mapping:
+Không nên phụ thuộc vào việc frontend gửi `priceId` tùy ý cho luồng chính. Server nên toàn quyền ánh xạ:
 
 - `one_time` -> `STRIPE_ONE_TIME_PRICE_ID`
 - `subscription` -> `STRIPE_SUBSCRIPTION_PRICE_ID`
 
-Reason:
+Lý do:
 
-- Prevents wrong or mixed Stripe Prices from being used by mistake.
-- Keeps business rules on the server.
-- Makes logs easier to read.
+- Tránh dùng nhầm hoặc trộn sai Stripe Price.
+- Giữ luật nghiệp vụ ở phía server.
+- Giúp log dễ đọc và dễ lần vết hơn.
 
-Files to update:
+Các file cần cập nhật:
 
 - `src/features/billing/schemas/create-checkout-session.schema.ts`
 - `src/app/api/stripe/checkout/route.ts`
 - `src/features/billing/actions/create-checkout-session.action.ts`
 
-### 3. Validate the Price type on the server
+### 3. Kiểm tra loại Price ở phía server
 
-Keep the current `stripe.prices.retrieve(priceId)` step, but change the rule:
+Giữ bước hiện tại là `stripe.prices.retrieve(priceId)`, nhưng đổi luật kiểm tra như sau:
 
-- If checkout kind is `one_time`, the retrieved Stripe Price must be `one_time`
-- If checkout kind is `subscription`, the retrieved Stripe Price must be `recurring`
+- Nếu checkout kind là `one_time`, Stripe Price lấy về bắt buộc phải là `one_time`
+- Nếu checkout kind là `subscription`, Stripe Price lấy về bắt buộc phải là `recurring`
 
-If the configured Price does not match the expected kind, return a clear error instead of silently continuing.
+Nếu Price được cấu hình không khớp với loại mong đợi, trả về lỗi rõ ràng thay vì âm thầm chạy tiếp.
 
-Example mismatch cases:
+Ví dụ các trường hợp cấu hình sai:
 
-- One-time button uses a recurring price
-- Subscription button uses a one-time price
+- Nút `one-time payment` đang dùng recurring price
+- Nút `start subscription` đang dùng one-time price
 
-This is the key step that makes the 2-button UX trustworthy.
+Đây là bước quan trọng nhất để UI 2 nút thực sự đáng tin cậy.
 
-Files to update:
+Các file cần cập nhật:
 
 - `src/features/billing/server/billing.service.ts`
 
-### 4. Keep one API endpoint, but improve response metadata
+### 4. Giữ một API endpoint nhưng bổ sung metadata cho response
 
-The existing route `/api/stripe/checkout` can stay.
+Route hiện tại `/api/stripe/checkout` có thể giữ nguyên.
 
-Enhance the success response and debug snapshots with fields such as:
+Nên mở rộng response thành công và dữ liệu debug với các trường như:
 
 - `checkoutKind`
 - `resolvedPriceId`
 - `priceType`
 - `mode`
 
-This will make the workbench much easier to read when switching between the 2 flows.
+Việc này sẽ giúp `Checkout Workbench` dễ đọc hơn nhiều khi chuyển qua lại giữa 2 luồng.
 
-Files to update:
+Các file cần cập nhật:
 
 - `src/features/billing/types/billing-debug.ts`
 - `src/server/stripe/debug-store.ts`
 - `src/app/api/stripe/checkout/route.ts`
 - `src/features/billing/server/billing.service.ts`
 
-### 5. Update the billing UI to show 2 distinct actions
+### 5. Cập nhật UI `billing` để hiển thị 2 hành động riêng
 
-The current workbench uses:
+`Checkout Workbench` hiện tại đang dùng:
 
-- one button
-- one displayed Price ID
-- one generic request preview
+- một nút
+- một Price ID được hiển thị
+- một phần xem trước request chung
 
-Change it to:
+Cần đổi thành:
 
-- one-time card or button group
-- subscription card or button group
-- per-flow config state
-- per-flow request preview
+- thẻ hoặc cụm nút cho `one-time payment`
+- thẻ hoặc cụm nút cho `subscription`
+- trạng thái cấu hình riêng cho từng luồng
+- phần xem trước request riêng cho từng luồng
 
-Suggested UI behavior:
+Hành vi UI đề xuất:
 
-- Show 2 buttons side by side on desktop, stacked on mobile
-- Label them clearly:
-  - `Thanh toan 1 lan`
-  - `Bat dau goi dang ky`
-- If one env var is missing, disable only that button
-- Show the mapped Price ID for each flow
-- Show the selected flow in the latest API response summary
+- Hiển thị 2 nút cạnh nhau trên desktop và xếp dọc trên mobile
+- Gắn nhãn rõ ràng:
+  - `one-time payment`
+  - `start subscription`
+- Nếu thiếu một biến môi trường thì chỉ vô hiệu hóa nút tương ứng
+- Hiển thị Price ID đã ánh xạ cho từng luồng
+- Hiển thị luồng đang chọn trong phần tóm tắt response API gần nhất
 
-Files to update:
+Các file cần cập nhật:
 
 - `src/features/billing/components/checkout-card.tsx`
 - `src/features/billing/components/checkout-workbench.tsx`
 
-### 6. Improve webhook visibility for subscription events
+### 6. Tăng khả năng quan sát webhook cho luồng `subscription`
 
-The current webhook handling already tracks:
+Phần xử lý webhook hiện tại đã ghi nhận:
 
 - `checkout.session.completed`
 - `payment_intent.succeeded`
 
-For the subscription button, it would be useful to also record at least one billing-specific event for debugging, for example:
+Đối với nút `subscription`, nên ghi thêm ít nhất một sự kiện riêng của billing để dễ debug, ví dụ:
 
 - `invoice.paid`
-- or `customer.subscription.created`
+- hoặc `customer.subscription.created`
 
-This is not strictly required for the initial button split, but it will make the subscription flow more legible in the dashboard timeline.
+Phần này chưa bắt buộc cho bước tách nút ban đầu, nhưng sẽ làm luồng `subscription` dễ theo dõi hơn trong timeline của dashboard.
 
-Files to update:
+Các file cần cập nhật:
 
 - `src/app/api/webhooks/stripe/route.ts`
 - `src/features/billing/server/billing.service.ts`
 
-## Proposed Data Model
+## Mô hình dữ liệu đề xuất
 
-Suggested internal enum:
+Enum nội bộ gợi ý:
 
 ```ts
 type CheckoutKind = 'one_time' | 'subscription';
 ```
 
-Suggested server-side mapping:
+Ánh xạ ở phía server gợi ý:
 
 ```ts
 const stripePriceByKind = {
@@ -223,68 +223,68 @@ const stripePriceByKind = {
 };
 ```
 
-Suggested resolved behavior:
+Hành vi mong muốn sau khi ánh xạ:
 
-- `one_time` -> expect Stripe `price.type === 'one_time'` -> create Checkout Session with `mode: 'payment'`
-- `subscription` -> expect Stripe `price.type === 'recurring'` -> create Checkout Session with `mode: 'subscription'`
+- `one_time` -> kỳ vọng Stripe `price.type === 'one_time'` -> tạo `Checkout Session` với `mode: 'payment'`
+- `subscription` -> kỳ vọng Stripe `price.type === 'recurring'` -> tạo `Checkout Session` với `mode: 'subscription'`
 
-## Implementation Steps
+## Các bước triển khai
 
-1. Add 2 new env vars and wire them into env parsing.
-2. Update docs and `.env.example`.
-3. Extend the checkout request schema with `checkoutKind`.
-4. Refactor checkout service to resolve Price by kind on the server.
-5. Add strict validation between requested kind and Stripe `price.type`.
-6. Expand debug payloads so the selected flow is visible.
-7. Split the workbench UI into 2 explicit actions.
-8. Add at least one subscription-specific webhook event to the debug timeline.
-9. Verify both flows manually in Stripe Sandbox.
+1. Thêm 2 biến môi trường mới và nối chúng vào phần parse env.
+2. Cập nhật tài liệu và `.env.example`.
+3. Mở rộng schema request checkout với `checkoutKind`.
+4. Refactor checkout service để server tự ánh xạ Price theo từng loại.
+5. Thêm kiểm tra chặt chẽ giữa loại được yêu cầu và Stripe `price.type`.
+6. Mở rộng payload debug để nhìn thấy luồng đã chọn.
+7. Tách UI thử nghiệm thành 2 hành động tường minh.
+8. Thêm ít nhất một sự kiện webhook riêng cho luồng `subscription` vào timeline debug.
+9. Tự kiểm thử thủ công cả hai luồng trong Stripe Sandbox.
 
-## Manual Test Plan
+## Kế hoạch kiểm thử thủ công
 
-### One-time flow
+### Luồng `one-time payment`
 
-- Set `STRIPE_ONE_TIME_PRICE_ID` to a Stripe one-time price
-- Click `Thanh toan 1 lan`
-- Confirm API response shows:
+- Gán `STRIPE_ONE_TIME_PRICE_ID` bằng một Stripe Price loại `one_time`
+- Bấm `one-time payment`
+- Xác nhận response API hiển thị:
   - `checkoutKind: one_time`
   - `priceType: one_time`
   - `mode: payment`
-- Complete Checkout
-- Confirm webhook and return page show a successful payment flow
+- Hoàn tất Checkout
+- Xác nhận webhook và trang quay về đều thể hiện luồng thanh toán thành công
 
-### Subscription flow
+### Luồng `subscription`
 
-- Set `STRIPE_SUBSCRIPTION_PRICE_ID` to a Stripe recurring price
-- Click `Bat dau goi dang ky`
-- Confirm API response shows:
+- Gán `STRIPE_SUBSCRIPTION_PRICE_ID` bằng một Stripe Price loại `recurring`
+- Bấm `start subscription`
+- Xác nhận response API hiển thị:
   - `checkoutKind: subscription`
   - `priceType: recurring`
   - `mode: subscription`
-- Complete Checkout
-- Confirm webhook timeline includes checkout completion and at least one subscription-relevant billing event
+- Hoàn tất Checkout
+- Xác nhận timeline webhook có sự kiện hoàn tất checkout và ít nhất một sự kiện billing liên quan đến `subscription`
 
-### Misconfiguration tests
+### Kiểm thử cấu hình sai
 
-- Set `STRIPE_ONE_TIME_PRICE_ID` to a recurring price and confirm the API rejects it
-- Set `STRIPE_SUBSCRIPTION_PRICE_ID` to a one-time price and confirm the API rejects it
-- Remove one env var and confirm only the corresponding button is disabled
+- Gán `STRIPE_ONE_TIME_PRICE_ID` bằng một Stripe Price loại `recurring` và xác nhận API từ chối
+- Gán `STRIPE_SUBSCRIPTION_PRICE_ID` bằng một Stripe Price loại `one_time` và xác nhận API từ chối
+- Xóa một biến môi trường và xác nhận chỉ nút tương ứng bị vô hiệu hóa
 
-## Risks
+## Rủi ro
 
-- If the app keeps accepting arbitrary `priceId` from the browser, the 2-button split can still be bypassed accidentally.
-- Subscription flows can look "successful" at Checkout level even when the app lacks useful billing webhook visibility.
-- Reusing the single current debug shape without `checkoutKind` will make the UI harder to interpret once 2 flows exist.
+- Nếu ứng dụng vẫn tiếp tục chấp nhận `priceId` tùy ý từ trình duyệt, luồng 2 nút vẫn có thể bị vượt qua ngoài ý muốn.
+- Luồng `subscription` có thể trông như đã “thành công” ở cấp độ Checkout dù ứng dụng chưa có khả năng quan sát webhook billing đủ tốt.
+- Nếu tái sử dụng nguyên dạng dữ liệu debug hiện tại mà không có `checkoutKind`, UI sẽ khó hiểu hơn khi tồn tại đồng thời 2 luồng.
 
-## Recommendation
+## Khuyến nghị
 
-Implement the dual-button version with server-owned Price mapping and strict Price-type validation.
+Nên triển khai phiên bản 2 nút với cơ chế để server tự ánh xạ Price và kiểm tra chặt loại Price.
 
-That gives you:
+Cách này mang lại:
 
-- clear UX
-- correct Stripe mode selection
-- safer configuration
-- easier debugging
+- trải nghiệm rõ ràng hơn
+- chọn đúng `mode` của Stripe
+- cấu hình an toàn hơn
+- debug dễ hơn
 
-This is a better long-term shape than keeping 1 generic button and relying on users to remember which Stripe Price is currently stored in env.
+Đây là hướng tốt hơn về lâu dài so với việc giữ một nút chung và buộc người dùng phải nhớ xem Stripe Price nào đang nằm trong env ở thời điểm hiện tại.
