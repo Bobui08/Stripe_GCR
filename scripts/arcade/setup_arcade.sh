@@ -16,6 +16,7 @@ REGION="${REGION:-us-central1}"
 SERVICE_NAME="${SERVICE_NAME:-stripe-sandbox}"
 RUNTIME_SERVICE_ACCOUNT_NAME="${RUNTIME_SERVICE_ACCOUNT_NAME:-arcade-runner}"
 RUNTIME_SERVICE_ACCOUNT_EMAIL="${RUNTIME_SERVICE_ACCOUNT_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+ARCADE_USE_SECRET_MANAGER="${ARCADE_USE_SECRET_MANAGER:-false}"
 
 if [[ -z "$PROJECT_ID" ]]; then
   echo "ERROR: PROJECT_ID is missing and no active gcloud project was found." >&2
@@ -60,15 +61,29 @@ gcloud config set project "$PROJECT_ID" --quiet >/dev/null
 gcloud config set run/region "$REGION" --quiet >/dev/null
 
 echo "Enabling required APIs..."
-gcloud services enable \
-  run.googleapis.com \
-  cloudbuild.googleapis.com \
-  artifactregistry.googleapis.com \
-  secretmanager.googleapis.com \
-  logging.googleapis.com \
-  iam.googleapis.com \
-  --project "$PROJECT_ID" \
-  --quiet
+APIS=(
+  run.googleapis.com
+  cloudbuild.googleapis.com
+  artifactregistry.googleapis.com
+  logging.googleapis.com
+)
+
+if [[ "$ARCADE_USE_SECRET_MANAGER" == "true" ]]; then
+  APIS+=(
+    secretmanager.googleapis.com
+    iam.googleapis.com
+  )
+fi
+
+gcloud services enable "${APIS[@]}" --project "$PROJECT_ID" --quiet
+
+if [[ "$ARCADE_USE_SECRET_MANAGER" != "true" ]]; then
+  echo "Arcade env mode is active. Skipping Secret Manager, custom runtime service account, and IAM policy changes."
+  echo
+  printf 'Project: %s\nRegion: %s\nService: %s\nDeploy mode: %s\n' \
+    "$PROJECT_ID" "$REGION" "$SERVICE_NAME" "env-vars"
+  exit 0
+fi
 
 if ! gcloud iam service-accounts describe "$RUNTIME_SERVICE_ACCOUNT_EMAIL" --project "$PROJECT_ID" >/dev/null 2>&1; then
   echo "Creating runtime service account $RUNTIME_SERVICE_ACCOUNT_NAME..."
@@ -91,5 +106,5 @@ ensure_secret STRIPE_SECRET_KEY
 ensure_secret STRIPE_WEBHOOK_SECRET
 
 echo
-printf 'Project: %s\nRegion: %s\nService: %s\nRuntime SA: %s\n' \
-  "$PROJECT_ID" "$REGION" "$SERVICE_NAME" "$RUNTIME_SERVICE_ACCOUNT_EMAIL"
+printf 'Project: %s\nRegion: %s\nService: %s\nRuntime SA: %s\nDeploy mode: %s\n' \
+  "$PROJECT_ID" "$REGION" "$SERVICE_NAME" "$RUNTIME_SERVICE_ACCOUNT_EMAIL" "secret-manager"
