@@ -20,28 +20,34 @@ RUNTIME_SERVICE_ACCOUNT_NAME="${RUNTIME_SERVICE_ACCOUNT_NAME:-arcade-runner}"
 RUNTIME_SERVICE_ACCOUNT_EMAIL="${RUNTIME_SERVICE_ACCOUNT_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 NEXT_PUBLIC_APP_NAME="${NEXT_PUBLIC_APP_NAME:-Next.js Stripe Sandbox}"
 ARCADE_USE_SECRET_MANAGER="${ARCADE_USE_SECRET_MANAGER:-false}"
+DEPLOY_MODE="env-vars"
+
+write_yaml_var() {
+  local key="$1"
+  local value="$2"
+  local escaped="${value//\'/\'\'}"
+  printf "%s: '%s'\n" "$key" "$escaped" >> "$TMP_ENV_FILE"
+}
 
 bash "$ROOT_DIR/scripts/arcade/check_env.sh"
 bash "$ROOT_DIR/scripts/arcade/setup_arcade.sh"
 
-{
-  printf 'NEXT_PUBLIC_APP_NAME=%s\n' "$NEXT_PUBLIC_APP_NAME"
-  if [[ -n "${NEXT_PUBLIC_APP_URL:-}" ]]; then
-    printf 'NEXT_PUBLIC_APP_URL=%s\n' "$NEXT_PUBLIC_APP_URL"
+write_yaml_var "NEXT_PUBLIC_APP_NAME" "$NEXT_PUBLIC_APP_NAME"
+if [[ -n "${NEXT_PUBLIC_APP_URL:-}" ]]; then
+  write_yaml_var "NEXT_PUBLIC_APP_URL" "$NEXT_PUBLIC_APP_URL"
+fi
+if [[ -n "${STRIPE_ONE_TIME_PRICE_ID:-}" ]]; then
+  write_yaml_var "STRIPE_ONE_TIME_PRICE_ID" "$STRIPE_ONE_TIME_PRICE_ID"
+fi
+if [[ -n "${STRIPE_SUBSCRIPTION_PRICE_ID:-}" ]]; then
+  write_yaml_var "STRIPE_SUBSCRIPTION_PRICE_ID" "$STRIPE_SUBSCRIPTION_PRICE_ID"
+fi
+if [[ "$ARCADE_USE_SECRET_MANAGER" != "true" ]]; then
+  write_yaml_var "STRIPE_SECRET_KEY" "$STRIPE_SECRET_KEY"
+  if [[ -n "${STRIPE_WEBHOOK_SECRET:-}" ]]; then
+    write_yaml_var "STRIPE_WEBHOOK_SECRET" "$STRIPE_WEBHOOK_SECRET"
   fi
-  if [[ -n "${STRIPE_ONE_TIME_PRICE_ID:-}" ]]; then
-    printf 'STRIPE_ONE_TIME_PRICE_ID=%s\n' "$STRIPE_ONE_TIME_PRICE_ID"
-  fi
-  if [[ -n "${STRIPE_SUBSCRIPTION_PRICE_ID:-}" ]]; then
-    printf 'STRIPE_SUBSCRIPTION_PRICE_ID=%s\n' "$STRIPE_SUBSCRIPTION_PRICE_ID"
-  fi
-  if [[ "$ARCADE_USE_SECRET_MANAGER" != "true" ]]; then
-    printf 'STRIPE_SECRET_KEY=%s\n' "$STRIPE_SECRET_KEY"
-    if [[ -n "${STRIPE_WEBHOOK_SECRET:-}" ]]; then
-      printf 'STRIPE_WEBHOOK_SECRET=%s\n' "$STRIPE_WEBHOOK_SECRET"
-    fi
-  fi
-} > "$TMP_ENV_FILE"
+fi
 
 DEPLOY_ARGS=(
   run deploy "$SERVICE_NAME"
@@ -58,6 +64,7 @@ DEPLOY_ARGS=(
 )
 
 if [[ "$ARCADE_USE_SECRET_MANAGER" == "true" ]]; then
+  DEPLOY_MODE="secret-manager"
   SECRET_MAPPINGS=("STRIPE_SECRET_KEY=STRIPE_SECRET_KEY:latest")
   if [[ -n "${STRIPE_WEBHOOK_SECRET:-}" ]]; then
     SECRET_MAPPINGS+=("STRIPE_WEBHOOK_SECRET=STRIPE_WEBHOOK_SECRET:latest")
@@ -80,7 +87,7 @@ echo "Service URL:  $SERVICE_URL"
 echo "Billing URL:  $SERVICE_URL/dashboard/billing"
 echo "Webhook URL:  $SERVICE_URL/api/webhooks/stripe"
 echo "Health URL:   $SERVICE_URL/api/health"
-echo "Deploy mode:  $ARCADE_USE_SECRET_MANAGER"
+echo "Deploy mode:  $DEPLOY_MODE"
 
 echo
 if [[ -z "${NEXT_PUBLIC_APP_URL:-}" ]]; then
